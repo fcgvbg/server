@@ -1,4 +1,4 @@
-name: build
+name: Build
 on:
   push:
   workflow_dispatch:
@@ -8,25 +8,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Find project
-        run: |
-          unzip -oq serverhelper.zip || true
-          F=$(find . -name build.gradle -not -path './.git/*' | head -n 1)
-          if [ -z "$F" ]; then echo "build.gradle not found"; ls -R; exit 1; fi
-          D=$(dirname "$F")
-          echo "Project dir: $D"
-          ls -la "$D"
-          echo "PROJ=$D" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 9.2.0
-      - run: gradle build
-        working-directory: ${{ env.PROJ }}
+          gradle-version: current
+      - name: Unzip and find project
+        run: |
+          shopt -s nullglob
+          for z in *.zip; do
+            unzip -o "$z" -d unpacked
+          done
+          S=$(find . \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -not -path "./.git/*" | head -n 1)
+          [ -z "$S" ] && echo "NO settings.gradle FOUND" && exit 1
+          echo "PROJECT_DIR=$(dirname "$S")" >> $GITHUB_ENV
+      - name: Fix Yarn mapping typo in AutoSwap.java
+        run: |
+          TARGET="${{ env.PROJECT_DIR }}/src/main/java/dev/serverhelper/AutoSwap.java"
+          if [ -f "$TARGET" ]; then
+            sed -i 's/SWAP_ITEMS_WITH_OFFHAND/SWAP_ITEM_WITH_OFFHAND/g' "$TARGET"
+            grep -n "SWAP_ITEM" "$TARGET" || true
+          fi
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle build --no-daemon > $GITHUB_WORKSPACE/build.log 2>&1
+      - name: Show errors
+        if: failure()
+        run: grep -A3 "error:" $GITHUB_WORKSPACE/build.log || tail -40 $GITHUB_WORKSPACE/build.log
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
-          name: serverhelper-jar
-          path: ${{ env.PROJ }}/build/libs/*.jar
+          name: serverhelper
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar

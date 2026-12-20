@@ -8,7 +8,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -oq serverhelper.zip
+      - name: Find project
+        run: |
+          unzip -oq serverhelper.zip || true
+          F=$(find . -name build.gradle -not -path './.git/*' | head -n 1)
+          if [ -z "$F" ]; then echo "build.gradle not found"; ls -R; exit 1; fi
+          D=$(dirname "$F")
+          echo "Project dir: $D"
+          ls -la "$D"
+          echo "PROJ=$D" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -17,8 +25,8 @@ jobs:
         with:
           gradle-version: 9.2.0
       - run: gradle build
-        working-directory: serverhelper
+        working-directory: ${{ env.PROJ }}
       - uses: actions/upload-artifact@v4
         with:
           name: serverhelper-jar
-          path: serverhelper/build/libs/*.jar
+          path: ${{ env.PROJ }}/build/libs/*.jar
